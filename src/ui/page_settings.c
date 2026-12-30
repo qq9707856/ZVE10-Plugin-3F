@@ -28,6 +28,16 @@ typedef struct zvp_sys_ui_ctx {
     lv_obj_t *lbl_rec_title;
     lv_obj_t *lbl_rec_status;
     lv_obj_t *lbl_gate;
+
+    /* 下排：C1 按键唤醒 / Fn 键长按（由「操控」页迁入系统页） */
+    lv_obj_t *card_c1;
+    lv_obj_t *badge_c1;
+    lv_obj_t *lbl_c1_badge;
+    lv_obj_t *lbl_c1_desc;
+    lv_obj_t *card_fn;
+    lv_obj_t *badge_fn;
+    lv_obj_t *lbl_fn_badge;
+    lv_obj_t *lbl_fn_desc;
 } zvp_sys_ui_ctx_t;
 
 static zvp_sys_ui_ctx_t s_sys;
@@ -127,6 +137,71 @@ static void on_recovery_clicked(lv_event_t *e)
     }
 }
 
+/* C1 按键唤醒 / Fn 键长按：由「操控」页迁入系统页 */
+static void trigger_c1_mode_toggle(zvp_runtime_t *rt, const char *src)
+{
+    if (!rt) return;
+    zvp_c1_mode_t next = (rt->input.c1_mode == ZVP_C1_MODE_LONG_PRESS)
+                             ? ZVP_C1_MODE_SHORT_EXCLUSIVE
+                             : ZVP_C1_MODE_LONG_PRESS;
+    zvp_input_set_c1_mode(&rt->input, next);
+    zvp_runtime_save_prefs();
+    zvp_logf("ui c1_mode(%s) -> %d", src ? src : "?", (int)next);
+    zvp_ui_refresh(&rt->ui);
+}
+
+#if ZVP_FEAT_PALETTE || ZVP_FEAT_LUT
+static void trigger_fn_long_cycle(zvp_runtime_t *rt, int delta, const char *src)
+{
+    if (!rt) return;
+    static const zvp_fn_long_mode_t k_modes[] = {
+        ZVP_FN_LONG_OFF,
+#if ZVP_FEAT_LUT
+        ZVP_FN_LONG_LUT,
+#endif
+#if ZVP_FEAT_PALETTE
+        ZVP_FN_LONG_PALETTE,
+#endif
+    };
+    const int cnt = (int)(sizeof(k_modes) / sizeof(k_modes[0]));
+    int cur = 0;
+    for (int i = 0; i < cnt; ++i) {
+        if (k_modes[i] == rt->input.fn_long_mode) {
+            cur = i;
+            break;
+        }
+    }
+    int nxt = (cur + delta) % cnt;
+    if (nxt < 0) nxt += cnt;
+    zvp_input_set_fn_long_mode(&rt->input, k_modes[nxt]);
+    zvp_runtime_save_prefs();
+    zvp_logf("ui fn_long(%s) -> mode=%d", src ? src : "?", (int)rt->input.fn_long_mode);
+    zvp_ui_refresh(&rt->ui);
+}
+#endif
+
+static void on_card_c1_clicked(lv_event_t *e)
+{
+    (void)e;
+    zvp_runtime_t *rt = zvp_runtime_get();
+    if (rt) {
+        zvp_ui_set_focus_obj(&rt->ui, s_sys.card_c1);
+        trigger_c1_mode_toggle(rt, "touch");
+    }
+}
+
+#if ZVP_FEAT_PALETTE || ZVP_FEAT_LUT
+static void on_card_fn_clicked(lv_event_t *e)
+{
+    (void)e;
+    zvp_runtime_t *rt = zvp_runtime_get();
+    if (rt) {
+        zvp_ui_set_focus_obj(&rt->ui, s_sys.card_fn);
+        trigger_fn_long_cycle(rt, 1, "touch");
+    }
+}
+#endif
+
 static void system_build(zvp_ui_t *ui, lv_obj_t *page)
 {
     (void)ui;
@@ -138,7 +213,7 @@ static void system_build(zvp_ui_t *ui, lv_obj_t *page)
     const int32_t flip_w = ZVP_FEAT_WIFI5G ? 299 : 608;
     s_sys.card_flip = lv_button_create(root);
     lv_obj_set_pos(s_sys.card_flip, 16, 8);
-    lv_obj_set_size(s_sys.card_flip, flip_w, 104);
+    lv_obj_set_size(s_sys.card_flip, flip_w, 96);
     zvp_ui_style_m1_card(s_sys.card_flip, false);
     lv_obj_add_event_cb(s_sys.card_flip, on_flip_clicked, LV_EVENT_CLICKED, NULL);
 
@@ -147,10 +222,10 @@ static void system_build(zvp_ui_t *ui, lv_obj_t *page)
                                         &zvp_font_zh20, ZVP_COLOR_WHITE);
     lv_obj_set_pos(lt_fl, 16, 10);
     s_sys.badge_flip = zvp_ui_make_m1_badge(s_sys.card_flip, &s_sys.lbl_flip_badge);
-    lv_obj_set_pos(s_sys.badge_flip, 16, 42);
+    lv_obj_set_pos(s_sys.badge_flip, 16, 40);
 
     s_sys.lbl_flip_desc = zvp_ui_make_label(s_sys.card_flip, "", &zvp_font_zh18, ZVP_COLOR_TEXT_SUB);
-    lv_obj_set_pos(s_sys.lbl_flip_desc, 16, 72);
+    lv_obj_set_pos(s_sys.lbl_flip_desc, 16, 68);
     lv_obj_set_width(s_sys.lbl_flip_desc, flip_w - 32);
     lv_label_set_long_mode(s_sys.lbl_flip_desc, LV_LABEL_LONG_CLIP);
 
@@ -158,7 +233,7 @@ static void system_build(zvp_ui_t *ui, lv_obj_t *page)
     /* 2. 上排右：5GHz Wi-Fi (中国区) */
     s_sys.card_wifi = lv_button_create(root);
     lv_obj_set_pos(s_sys.card_wifi, 325, 8);
-    lv_obj_set_size(s_sys.card_wifi, 299, 104);
+    lv_obj_set_size(s_sys.card_wifi, 299, 96);
     zvp_ui_style_m1_card(s_sys.card_wifi, false);
     lv_obj_add_event_cb(s_sys.card_wifi, on_wifi_clicked, LV_EVENT_CLICKED, NULL);
 
@@ -167,10 +242,10 @@ static void system_build(zvp_ui_t *ui, lv_obj_t *page)
                                         &zvp_font_zh20, ZVP_COLOR_WHITE);
     lv_obj_set_pos(lt_wf, 16, 10);
     s_sys.badge_wifi = zvp_ui_make_m1_badge(s_sys.card_wifi, &s_sys.lbl_wifi_badge);
-    lv_obj_set_pos(s_sys.badge_wifi, 16, 42);
+    lv_obj_set_pos(s_sys.badge_wifi, 16, 40);
 
     s_sys.lbl_wifi_desc = zvp_ui_make_label(s_sys.card_wifi, "", &zvp_font_zh18, ZVP_COLOR_TEXT_SUB);
-    lv_obj_set_pos(s_sys.lbl_wifi_desc, 16, 72);
+    lv_obj_set_pos(s_sys.lbl_wifi_desc, 16, 68);
     lv_obj_set_width(s_sys.lbl_wifi_desc, 267);
     lv_label_set_long_mode(s_sys.lbl_wifi_desc, LV_LABEL_LONG_CLIP);
 #endif
@@ -191,28 +266,72 @@ static void system_build(zvp_ui_t *ui, lv_obj_t *page)
     lv_obj_set_pos(s_sys.badge_wshell, 520, 10);
 #endif
 
+    /* 2.5 下排左：C1 按键唤醒（由「操控」页迁入系统页） */
+    {
+        s_sys.card_c1 = lv_button_create(root);
+        lv_obj_set_pos(s_sys.card_c1, 16, 112);
+        lv_obj_set_size(s_sys.card_c1, 299, 96);
+        zvp_ui_style_m1_card(s_sys.card_c1, false);
+        lv_obj_add_event_cb(s_sys.card_c1, on_card_c1_clicked, LV_EVENT_CLICKED, NULL);
+
+        lv_obj_t *lt_c1 = zvp_ui_make_label(s_sys.card_c1,
+                                            ZVP_TR("C1 按键唤醒", "C1 Hotkey", "Phím C1", "C1 キー起動", "ปุ่มลัด C1", "Tombol C1", "C1 按鍵喚醒"),
+                                            &zvp_font_zh20, ZVP_COLOR_WHITE);
+        lv_obj_set_pos(lt_c1, 16, 10);
+        s_sys.badge_c1 = zvp_ui_make_m1_badge(s_sys.card_c1, &s_sys.lbl_c1_badge);
+        lv_obj_set_pos(s_sys.badge_c1, 16, 40);
+
+        s_sys.lbl_c1_desc = zvp_ui_make_label(s_sys.card_c1, "", &zvp_font_zh18, ZVP_COLOR_TEXT_SUB);
+        lv_obj_set_pos(s_sys.lbl_c1_desc, 16, 68);
+        lv_obj_set_width(s_sys.lbl_c1_desc, 267);
+        lv_label_set_long_mode(s_sys.lbl_c1_desc, LV_LABEL_LONG_CLIP);
+    }
+
+#if ZVP_FEAT_PALETTE || ZVP_FEAT_LUT
+    /* 2.6 下排右：Fn 键长按（由「操控」页迁入系统页） */
+    {
+        s_sys.card_fn = lv_button_create(root);
+        lv_obj_set_pos(s_sys.card_fn, 325, 112);
+        lv_obj_set_size(s_sys.card_fn, 299, 96);
+        zvp_ui_style_m1_card(s_sys.card_fn, false);
+        lv_obj_add_event_cb(s_sys.card_fn, on_card_fn_clicked, LV_EVENT_CLICKED, NULL);
+
+        lv_obj_t *lt_fn = zvp_ui_make_label(s_sys.card_fn,
+                                            ZVP_TR("Fn 键长按", "Fn Long Press", "Giữ Fn", "Fn キー長押し", "กด Fn ค้าง", "Tahan Tombol Fn", "Fn 鍵長按"),
+                                            &zvp_font_zh20, ZVP_COLOR_WHITE);
+        lv_obj_set_pos(lt_fn, 16, 10);
+        s_sys.badge_fn = zvp_ui_make_m1_badge(s_sys.card_fn, &s_sys.lbl_fn_badge);
+        lv_obj_set_pos(s_sys.badge_fn, 16, 40);
+
+        s_sys.lbl_fn_desc = zvp_ui_make_label(s_sys.card_fn, "", &zvp_font_zh18, ZVP_COLOR_TEXT_SUB);
+        lv_obj_set_pos(s_sys.lbl_fn_desc, 16, 68);
+        lv_obj_set_width(s_sys.lbl_fn_desc, 267);
+        lv_label_set_long_mode(s_sys.lbl_fn_desc, LV_LABEL_LONG_CLIP);
+    }
+#endif
+
     /* 3. 中排通栏：安全复位（两步确认）
-     * 温度浮窗已摘除，安全复位由原 170/216 位上移到 120 位，填补空行 */
+     * 下排新增 C1/Fn 两张卡后，安全复位下移到 232 位 */
     s_sys.btn_recovery = lv_button_create(root);
-    lv_obj_set_pos(s_sys.btn_recovery, 16, ZVP_FEAT_WIFI_SHELL ? 216 : 120);
-    lv_obj_set_size(s_sys.btn_recovery, 608, ZVP_FEAT_WIFI_SHELL ? 74 : 96);
+    lv_obj_set_pos(s_sys.btn_recovery, 16, ZVP_FEAT_WIFI_SHELL ? 312 : 216);
+    lv_obj_set_size(s_sys.btn_recovery, 608, ZVP_FEAT_WIFI_SHELL ? 52 : 88);
     zvp_ui_style_m1_card(s_sys.btn_recovery, false);
     lv_obj_add_event_cb(s_sys.btn_recovery, on_recovery_clicked, LV_EVENT_CLICKED, NULL);
 
     s_sys.lbl_rec_title = zvp_ui_make_label(s_sys.btn_recovery,
                                             ZVP_TR("安全复位 (恢复全部默认设置)", "Safe Reset (Restore All Defaults)", "Đặt lại mặc định", "安全リセット (全設定を初期化)", "รีเซ็ตปลอดภัย (คืนค่าเดิมทั้งหมด)", "Reset Aman (Pulihkan Bawaan)", "安全復位 (恢復全部預設設定)"),
                                             &zvp_font_zh24, ZVP_COLOR_WHITE);
-    lv_obj_set_pos(s_sys.lbl_rec_title, 18, 14);
+    lv_obj_set_pos(s_sys.lbl_rec_title, 18, 12);
 
     s_sys.lbl_rec_status = zvp_ui_make_label(s_sys.btn_recovery,
                                              ZVP_TR("待命 (需连续确认两次以防误触)", "Ready (Tap twice to confirm)", "Chờ (Chạm 2 lần)", "待機中 (誤操作防止のため2回タップ)", "พร้อม (แตะ 2 ครั้งเพื่อยืนยัน)", "Siap (Ketuk 2x untuk konfirmasi)", "待命 (需連續確認兩次以防誤觸)"),
                                              &zvp_font_zh18, ZVP_COLOR_TEXT_SUB);
-    lv_obj_set_pos(s_sys.lbl_rec_status, 18, 54);
+    lv_obj_set_pos(s_sys.lbl_rec_status, 18, 50);
     lv_obj_set_width(s_sys.lbl_rec_status, 572);
     lv_label_set_long_mode(s_sys.lbl_rec_status, LV_LABEL_LONG_CLIP);
 
     /* 4. 底部不可聚焦卡控与开源门禁信息卡 */
-    lv_obj_t *info_card = zvp_ui_make_panel(root, 16, ZVP_FEAT_WIFI_SHELL ? 296 : 272, 608, ZVP_FEAT_WIFI_SHELL ? 70 : 88, LV_OPA_COVER);
+    lv_obj_t *info_card = zvp_ui_make_panel(root, 16, ZVP_FEAT_WIFI_SHELL ? 372 : 312, 608, ZVP_FEAT_WIFI_SHELL ? 44 : 52, LV_OPA_COVER);
     lv_obj_set_style_bg_color(info_card, ZVP_COLOR_M1_CARD, 0);
     lv_obj_clear_flag(info_card, LV_OBJ_FLAG_CLICKABLE);
 
@@ -223,7 +342,7 @@ static void system_build(zvp_ui_t *ui, lv_obj_t *page)
                                               "SDゲート: 有効 · B:/ZVP_OFF 配置で一時無効化",
                                               "SD Gate: ทำงาน · วาง B:/ZVP_OFF เพื่อปิดชั่วคราว", "SD Gate: Aktif · Taruh B:/ZVP_OFF untuk matikan plugin", "卡控門禁: 已插卡啟用 · 放置 B:/ZVP_OFF 可臨時禁用外掛"),
                                        &zvp_font_zh18, ZVP_COLOR_TEXT_SUB);
-    lv_obj_set_pos(s_sys.lbl_gate, 16, 16);
+    lv_obj_set_pos(s_sys.lbl_gate, 14, 6);
 
     lv_obj_t *lbl_oss = zvp_ui_make_label(info_card,
                                           ZVP_TR("ZVE10-Plugin · 免费开源软件 · 严禁商业倒卖",
@@ -232,7 +351,7 @@ static void system_build(zvp_ui_t *ui, lv_obj_t *page)
                                                  "ZVE10-Plugin · 無料OSS · 商用転売禁止",
                                                  "ZVE10-Plugin · โอเพนซอร์สฟรี · ห้ามจำหน่ายต่อ", "ZVE10-Plugin · Sumber Terbuka Gratis · Dilarang Dijual", "ZVE10-Plugin · 免費開源軟體 · 嚴禁商業倒賣"),
                                           &zvp_font_zh18, ZVP_COLOR_WHITE);
-    lv_obj_set_pos(lbl_oss, 16, 48);
+    lv_obj_set_pos(lbl_oss, 14, 28);
 }
 
 static void system_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt)
@@ -272,6 +391,40 @@ static void system_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt)
                                            : (wifi_on
                                                   ? ZVP_TR("等待网络服务加载后激活", "Waiting for NetService", "Đang chờ NetService", "NetService 読込待機中", "รอโหลด NetService", "Menunggu NetService", "等待網路服務載入後啟用")
                                                   : ZVP_TR("待机 (使用原厂 2.4GHz)", "Standby (Stock 2.4G)", "Chờ (2.4G gốc)", "待機 (純正 2.4GHz)", "รอใช้งาน (2.4G เดิม)", "Siaga (2.4G Bawaan)", "待機 (使用原廠 2.4GHz)"))));
+#endif
+
+    /* C1 按键唤醒（由操控页迁入） */
+    {
+        bool c1_excl = (rt->input.c1_mode == ZVP_C1_MODE_SHORT_EXCLUSIVE);
+        zvp_ui_set_m1_card_active(s_sys.card_c1, c1_excl);
+        zvp_ui_set_m1_badge(s_sys.badge_c1, s_sys.lbl_c1_badge,
+                            c1_excl ? ZVP_TR("短按独占", "Short Tap", "Nhấn ngắn", "短押し専有", "กดสั้น", "Tekan Singkat", "短按獨佔")
+                                    : ZVP_TR("长按 1s", "Hold 1s", "Giữ 1s", "1秒長押し", "กดค้าง 1 วิ", "Tahan 1d", "長按 1s"),
+                            c1_excl ? ZVP_UI_TONE_GREEN : ZVP_UI_TONE_NEUTRAL);
+        zvp_ui_set_label_if_changed(s_sys.lbl_c1_desc,
+                                    c1_excl ? ZVP_TR("短按独占开关", "Short Tap Exclusive", "Nhấn ngắn độc quyền", "短押し専有スイッチ", "สวิตช์กดสั้น", "Sakelar Tekan Singkat", "短按獨佔開關")
+                                            : ZVP_TR("长按 1s 呼出菜单", "Hold 1s to open menu", "Giữ 1s mở menu", "1秒長押しでメニュー", "กดค้าง 1 วิเปิดเมนู", "Tahan 1d buka menu", "長按 1s 撥出選單"));
+    }
+
+#if ZVP_FEAT_PALETTE || ZVP_FEAT_LUT
+    /* Fn 键长按（由操控页迁入） */
+    {
+        bool fn_on = (rt->input.fn_long_mode != ZVP_FN_LONG_OFF);
+        const char *fn_desc;
+        if (rt->input.fn_long_mode == ZVP_FN_LONG_LUT) {
+            fn_desc = ZVP_TR("长按打开滤镜", "Hold -> Filters", "Giữ -> Bộ lọc", "長押しでフィルタ", "กดค้างเปิดฟิลเตอร์", "Tahan -> Filter", "長按開啟濾鏡");
+        } else if (rt->input.fn_long_mode == ZVP_FN_LONG_PALETTE) {
+            fn_desc = ZVP_TR("长按打开调色盘", "Hold -> Color Pad", "Giữ -> Bảng màu", "長押しでパレット", "กดค้างเปิดพาเลตต์", "Tahan -> Palet", "長按開啟調色盤");
+        } else {
+            fn_desc = ZVP_TR("关闭长按 (原厂 Fn)", "OFF (Stock Fn)", "Tắt giữ (Fn gốc)", "長押し切 (純正 Fn)", "ปิดกดค้าง (Fn เดิม)", "OFF (Fn Asli)", "關閉長按 (原廠 Fn)");
+        }
+        zvp_ui_set_m1_card_active(s_sys.card_fn, fn_on);
+        zvp_ui_set_m1_badge(s_sys.badge_fn, s_sys.lbl_fn_badge,
+                            fn_on ? ZVP_TR("已开启", "ON", "Bật", "有効", "เปิด", "ON", "已開啟")
+                                  : ZVP_TR("已关闭", "OFF", "Tắt", "無効", "ปิด", "OFF", "已關閉"),
+                            fn_on ? ZVP_UI_TONE_GREEN : ZVP_UI_TONE_NEUTRAL);
+        zvp_ui_set_label_if_changed(s_sys.lbl_fn_desc, fn_desc);
+    }
 #endif
 
 #if ZVP_FEAT_WIFI_SHELL
@@ -338,14 +491,14 @@ static bool system_on_key(zvp_ui_t *ui, zvp_runtime_t *rt, uint32_t act_mask)
 {
     lv_obj_t *cur = ui->focused_obj;
 
-    /* 温度浮窗已摘除，系统页焦点链为：屏幕翻转 → 5GHz Wi-Fi → 安全复位 */
+    /* 焦点链：屏幕翻转 ↔ 5GHz Wi-Fi → C1 按键唤醒 ↔ Fn 键长按 → 安全复位 */
     if (cur == s_sys.card_flip) {
         if (act_mask & (ZVP_ACT_NAV_UP | ZVP_ACT_DIAL_PREV)) zvp_ui_shell_focus_active_tab(ui);
 #if ZVP_FEAT_WIFI5G
-        else if (act_mask & (ZVP_ACT_NAV_RIGHT | ZVP_ACT_DIAL_NEXT | ZVP_ACT_NAV_DOWN))
-            zvp_ui_set_focus_obj(ui, s_sys.card_wifi);
+        else if (act_mask & (ZVP_ACT_NAV_RIGHT | ZVP_ACT_DIAL_NEXT)) zvp_ui_set_focus_obj(ui, s_sys.card_wifi);
+        else if (act_mask & ZVP_ACT_NAV_DOWN) zvp_ui_set_focus_obj(ui, s_sys.card_c1);
 #else
-        else if (act_mask & (ZVP_ACT_NAV_DOWN | ZVP_ACT_DIAL_NEXT)) zvp_ui_set_focus_obj(ui, s_sys.btn_recovery);
+        else if (act_mask & (ZVP_ACT_NAV_DOWN | ZVP_ACT_DIAL_NEXT)) zvp_ui_set_focus_obj(ui, s_sys.card_c1);
 #endif
         else if (act_mask & ZVP_ACT_NAV_ENTER) trigger_auto_flip_toggle(rt, "key");
         return true;
@@ -354,17 +507,43 @@ static bool system_on_key(zvp_ui_t *ui, zvp_runtime_t *rt, uint32_t act_mask)
     if (cur == s_sys.card_wifi) {
         if (act_mask & ZVP_ACT_NAV_UP) zvp_ui_shell_focus_active_tab(ui);
         else if (act_mask & (ZVP_ACT_NAV_LEFT | ZVP_ACT_DIAL_PREV)) zvp_ui_set_focus_obj(ui, s_sys.card_flip);
-        else if (act_mask & (ZVP_ACT_NAV_DOWN | ZVP_ACT_DIAL_NEXT)) zvp_ui_set_focus_obj(ui, s_sys.btn_recovery);
+        else if (act_mask & (ZVP_ACT_NAV_DOWN | ZVP_ACT_DIAL_NEXT)) zvp_ui_set_focus_obj(ui, s_sys.card_c1);
         else if (act_mask & ZVP_ACT_NAV_ENTER) trigger_wifi5g_toggle(rt, "key");
         return true;
     }
 #endif
-    if (cur == s_sys.btn_recovery) {
+    if (cur == s_sys.card_c1) {
         if (act_mask & (ZVP_ACT_NAV_UP | ZVP_ACT_DIAL_PREV)) {
 #if ZVP_FEAT_WIFI5G
             zvp_ui_set_focus_obj(ui, s_sys.card_wifi);
 #else
             zvp_ui_set_focus_obj(ui, s_sys.card_flip);
+#endif
+        }
+#if ZVP_FEAT_PALETTE || ZVP_FEAT_LUT
+        else if (act_mask & (ZVP_ACT_NAV_RIGHT | ZVP_ACT_DIAL_NEXT)) zvp_ui_set_focus_obj(ui, s_sys.card_fn);
+        else if (act_mask & ZVP_ACT_NAV_DOWN) zvp_ui_set_focus_obj(ui, s_sys.btn_recovery);
+#else
+        else if (act_mask & (ZVP_ACT_NAV_DOWN | ZVP_ACT_DIAL_NEXT)) zvp_ui_set_focus_obj(ui, s_sys.btn_recovery);
+#endif
+        else if (act_mask & ZVP_ACT_NAV_ENTER) trigger_c1_mode_toggle(rt, "key");
+        return true;
+    }
+#if ZVP_FEAT_PALETTE || ZVP_FEAT_LUT
+    if (cur == s_sys.card_fn) {
+        if (act_mask & (ZVP_ACT_NAV_UP | ZVP_ACT_DIAL_PREV)) zvp_ui_set_focus_obj(ui, s_sys.card_c1);
+        else if (act_mask & (ZVP_ACT_NAV_LEFT | ZVP_ACT_NAV_DOWN | ZVP_ACT_DIAL_NEXT))
+            zvp_ui_set_focus_obj(ui, s_sys.btn_recovery);
+        else if (act_mask & ZVP_ACT_NAV_ENTER) trigger_fn_long_cycle(rt, 1, "key");
+        return true;
+    }
+#endif
+    if (cur == s_sys.btn_recovery) {
+        if (act_mask & (ZVP_ACT_NAV_UP | ZVP_ACT_DIAL_PREV)) {
+#if ZVP_FEAT_PALETTE || ZVP_FEAT_LUT
+            zvp_ui_set_focus_obj(ui, s_sys.card_fn);
+#else
+            zvp_ui_set_focus_obj(ui, s_sys.card_c1);
 #endif
         }
         else if (act_mask & ZVP_ACT_NAV_ENTER) trigger_recovery(rt, "key");

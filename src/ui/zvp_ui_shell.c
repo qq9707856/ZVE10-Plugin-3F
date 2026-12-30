@@ -25,7 +25,11 @@ static const zvp_ui_page_ops_t *const k_page_ops[ZVP_PAGE_COUNT] = {
 #else
     NULL,
 #endif
+#if ZVP_UI_HAS_CONTROL
     &g_zvp_ui_page_control,
+#else
+    NULL,
+#endif
     &g_zvp_ui_page_system,
 };
 

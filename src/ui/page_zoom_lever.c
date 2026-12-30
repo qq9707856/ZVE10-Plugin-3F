@@ -1,7 +1,4 @@
 #include "zvp_ui_internal.h"
-#if ZVP_FEAT_NATIVE_TOUCH
-#include "zvp_menu_touch.h"
-#endif
 
 typedef enum {
     ZVP_CTRL_SUB_HOME = 0,
@@ -13,8 +10,6 @@ typedef enum {
 typedef enum {
     ZVP_CTRL_ROW_ZOOM_W = 0,
     ZVP_CTRL_ROW_ZOOM_T,
-    ZVP_CTRL_ROW_C1,
-    ZVP_CTRL_ROW_FN_LONG,
     ZVP_CTRL_ROW_DIAL_DIR,
     ZVP_CTRL_ROW_DIAL_CENTER,
 } zvp_ctrl_row_kind_t;
@@ -23,7 +18,7 @@ typedef struct zvp_ctrl_ui_ctx {
     zvp_ctrl_sub_t submode;
     lv_obj_t      *home_box;
 
-    /* 动态行列表（按启用的模块收口：LITE 下显示 C1 按键唤醒 + Fn 键长按） */
+    /* 动态行列表（按启用的模块收口：ZOOM_LEVER 下显示拨杆 W/T + 拨盘两项） */
     lv_obj_t           *row_btns[7];
     lv_obj_t           *row_vals[7];
     zvp_ctrl_row_kind_t row_kinds[7];
@@ -33,21 +28,10 @@ typedef struct zvp_ctrl_ui_ctx {
     lv_obj_t *bot_cards[3];
     int       bot_cnt;
 
-#if ZVP_FEAT_LUT
-    lv_obj_t *card_edge;
-    lv_obj_t *badge_edge;
-    lv_obj_t *lbl_edge_badge;
-#endif
 #if ZVP_FEAT_POSE_GUIDE
     lv_obj_t *card_pose_edge;
     lv_obj_t *badge_pose_edge;
     lv_obj_t *lbl_pose_edge_badge;
-#endif
-#if ZVP_FEAT_NATIVE_TOUCH
-    lv_obj_t *card_mtouch;
-    lv_obj_t *badge_mtouch;
-    lv_obj_t *lbl_mtouch_badge;
-    lv_obj_t *lbl_mtouch_desc;
 #endif
 
 #if ZVP_FEAT_ZOOM_LEVER
@@ -148,60 +132,6 @@ static void ctrl_exit_picker(zvp_ui_t *ui)
 }
 #endif /* ZVP_FEAT_ZOOM_LEVER */
 
-static void trigger_c1_mode_toggle(zvp_runtime_t *rt, const char *src)
-{
-    if (!rt) return;
-    zvp_c1_mode_t next = (rt->input.c1_mode == ZVP_C1_MODE_LONG_PRESS)
-                             ? ZVP_C1_MODE_SHORT_EXCLUSIVE
-                             : ZVP_C1_MODE_LONG_PRESS;
-    zvp_input_set_c1_mode(&rt->input, next);
-    zvp_runtime_save_prefs();
-    zvp_logf("ui c1_mode(%s) -> %d", src ? src : "?", (int)next);
-    zvp_ui_refresh(&rt->ui);
-}
-
-#if ZVP_FEAT_PALETTE || ZVP_FEAT_LUT
-static void trigger_fn_long_cycle(zvp_runtime_t *rt, int delta, const char *src)
-{
-    if (!rt) return;
-    static const zvp_fn_long_mode_t k_modes[] = {
-        ZVP_FN_LONG_OFF,
-#if ZVP_FEAT_LUT
-        ZVP_FN_LONG_LUT,
-#endif
-#if ZVP_FEAT_PALETTE
-        ZVP_FN_LONG_PALETTE,
-#endif
-    };
-    const int cnt = (int)(sizeof(k_modes) / sizeof(k_modes[0]));
-    int cur = 0;
-    for (int i = 0; i < cnt; ++i) {
-        if (k_modes[i] == rt->input.fn_long_mode) {
-            cur = i;
-            break;
-        }
-    }
-    int nxt = (cur + delta) % cnt;
-    if (nxt < 0) nxt += cnt;
-    zvp_input_set_fn_long_mode(&rt->input, k_modes[nxt]);
-    zvp_runtime_save_prefs();
-    zvp_logf("ui fn_long(%s) -> mode=%d", src ? src : "?", (int)rt->input.fn_long_mode);
-    zvp_ui_refresh(&rt->ui);
-}
-#endif
-
-#if ZVP_FEAT_LUT
-static void trigger_edge_swipe_toggle(zvp_runtime_t *rt, const char *src)
-{
-    if (!rt) return;
-    bool next = !rt->input.edge_swipe_enabled;
-    zvp_input_set_edge_swipe_enabled(&rt->input, next);
-    zvp_runtime_save_prefs();
-    zvp_logf("ui edge_swipe(%s) -> %d", src ? src : "?", next ? 1 : 0);
-    zvp_ui_refresh(&rt->ui);
-}
-#endif
-
 #if ZVP_FEAT_POSE_GUIDE
 static void trigger_pose_edge_toggle(zvp_runtime_t *rt, const char *src)
 {
@@ -210,29 +140,6 @@ static void trigger_pose_edge_toggle(zvp_runtime_t *rt, const char *src)
     zvp_input_set_pose_edge_swipe_enabled(&rt->input, next);
     zvp_runtime_save_prefs();
     zvp_logf("ui pose_edge_swipe(%s) -> %d", src ? src : "?", next ? 1 : 0);
-    zvp_ui_refresh(&rt->ui);
-}
-#endif
-
-#if ZVP_FEAT_NATIVE_TOUCH
-static void trigger_native_touch_toggle(zvp_runtime_t *rt, const char *src)
-{
-    if (!rt) return;
-    bool next = !rt->native_menu_touch_enabled;
-    rt->native_menu_touch_enabled = next;
-    if (next) {
-        zvp_menu_touch_stats_t st;
-        zvp_menu_touch_get_stats(&st);
-        if (!st.hooks_installed) {
-            zvp_menu_touch_ops_t mops;
-            if (zvp_bridge_init_menu_touch_ops(&mops) == 0) {
-                (void)zvp_menu_touch_init(&mops);
-            }
-        }
-    }
-    zvp_menu_touch_set_enabled(next);
-    zvp_runtime_save_prefs();
-    zvp_logf("ui native_touch(%s) -> %d", src ? src : "?", next ? 1 : 0);
     zvp_ui_refresh(&rt->ui);
 }
 #endif
@@ -272,19 +179,12 @@ static void trigger_row_kind(zvp_ui_t *ui, zvp_runtime_t *rt, zvp_ctrl_row_kind_
         toggle_dial_option(rt, 1);
         break;
 #endif
-    case ZVP_CTRL_ROW_C1:
-        trigger_c1_mode_toggle(rt, src);
-        break;
-#if ZVP_FEAT_PALETTE || ZVP_FEAT_LUT
-    case ZVP_CTRL_ROW_FN_LONG:
-        trigger_fn_long_cycle(rt, 1, src);
-        break;
-#endif
     default:
         break;
     }
 }
 
+#if ZVP_FEAT_ZOOM_LEVER
 static void on_ctrl_row_clicked(lv_event_t *e)
 {
     int idx = (int)(uintptr_t)lv_event_get_user_data(e);
@@ -293,17 +193,7 @@ static void on_ctrl_row_clicked(lv_event_t *e)
     zvp_ui_set_focus_obj(&rt->ui, s_ctrl.row_btns[idx]);
     trigger_row_kind(&rt->ui, rt, s_ctrl.row_kinds[idx], "touch");
 }
-
-#if ZVP_FEAT_LUT
-static void on_edge_card_clicked(lv_event_t *e)
-{
-    (void)e;
-    zvp_runtime_t *rt = zvp_runtime_get();
-    if (!rt) return;
-    zvp_ui_set_focus_obj(&rt->ui, s_ctrl.card_edge);
-    trigger_edge_swipe_toggle(rt, "touch");
-}
-#endif
+#endif /* ZVP_FEAT_ZOOM_LEVER */
 
 #if ZVP_FEAT_POSE_GUIDE
 static void on_pose_edge_card_clicked(lv_event_t *e)
@@ -313,17 +203,6 @@ static void on_pose_edge_card_clicked(lv_event_t *e)
     if (!rt) return;
     zvp_ui_set_focus_obj(&rt->ui, s_ctrl.card_pose_edge);
     trigger_pose_edge_toggle(rt, "touch");
-}
-#endif
-
-#if ZVP_FEAT_NATIVE_TOUCH
-static void on_mtouch_card_clicked(lv_event_t *e)
-{
-    (void)e;
-    zvp_runtime_t *rt = zvp_runtime_get();
-    if (!rt) return;
-    zvp_ui_set_focus_obj(&rt->ui, s_ctrl.card_mtouch);
-    trigger_native_touch_toggle(rt, "touch");
 }
 #endif
 
@@ -354,6 +233,7 @@ static void on_pk_item_clicked(lv_event_t *e)
 }
 #endif /* ZVP_FEAT_ZOOM_LEVER */
 
+#if ZVP_FEAT_ZOOM_LEVER
 static void add_ctrl_row(zvp_ctrl_row_kind_t kind, const char *title,
                          int32_t y, int32_t h, int32_t txt_y)
 {
@@ -380,6 +260,7 @@ static void add_ctrl_row(zvp_ctrl_row_kind_t kind, const char *title,
     s_ctrl.row_kinds[idx] = kind;
     s_ctrl.row_cnt++;
 }
+#endif /* ZVP_FEAT_ZOOM_LEVER */
 
 static void control_build(zvp_ui_t *ui, lv_obj_t *page)
 {
@@ -396,12 +277,11 @@ static void control_build(zvp_ui_t *ui, lv_obj_t *page)
     lv_obj_set_style_pad_all(s_ctrl.home_box, 0, 0);
     lv_obj_clear_flag(s_ctrl.home_box, LV_OBJ_FLAG_SCROLLABLE);
 
-    /* 行数构成：ZOOM_LEVER 4 行（拨杆 W/T + 拨盘转向/长按中央键）+ C1 1 行
-     * + LUT/PALETTE 的 Fn 长按 1 行。 */
-    const int expected_rows = (ZVP_FEAT_ZOOM_LEVER ? 4 : 0) + 1 + ((ZVP_FEAT_PALETTE || ZVP_FEAT_LUT) ? 1 : 0);
-    const int expected_bots = (ZVP_FEAT_LUT ? 1 : 0) +
-                              (ZVP_FEAT_POSE_GUIDE ? 1 : 0) +
-                              (ZVP_FEAT_NATIVE_TOUCH ? 1 : 0);
+    /* 行数构成：ZOOM_LEVER 4 行（拨杆 W/T + 拨盘转向/长按中央键）。
+     * 「C1 按键唤醒」「Fn 键长按」已迁至系统页，「左滑滤镜抽屉」「原厂菜单触控」
+     * 已迁至显示页，本页不再有对应行与底排卡。 */
+    const int expected_rows = (ZVP_FEAT_ZOOM_LEVER ? 4 : 0);
+    const int expected_bots = (ZVP_FEAT_POSE_GUIDE ? 1 : 0);
     const bool dense   = (expected_rows >= 7);
     const bool compact = (expected_rows >= 5);
     const bool mid     = (!compact && expected_rows >= 3);
@@ -409,17 +289,14 @@ static void control_build(zvp_ui_t *ui, lv_obj_t *page)
     const int32_t row_h    = dense ? 35 : (compact ? 40 : (mid ? 54 : 60));
     const int32_t row_step = dense ? 38 : (compact ? 44 : (mid ? 62 : 70));
     const int32_t row_ty   = (row_h - 24) / 2;
+    (void)row_h;
+    (void)row_step;
+    (void)row_ty;
 
 #if ZVP_FEAT_ZOOM_LEVER
     add_ctrl_row(ZVP_CTRL_ROW_ZOOM_W, ZVP_TR("变焦拨杆 W 端", "Zoom Lever W", "Cần zoom W", "ズームレバー W側", "ก้านซูมฝั่ง W", "Tuas Zoom W", "變焦撥杆 W 端"),
                  row_y0 + s_ctrl.row_cnt * row_step, row_h, row_ty);
     add_ctrl_row(ZVP_CTRL_ROW_ZOOM_T, ZVP_TR("变焦拨杆 T 端", "Zoom Lever T", "Cần zoom T", "ズームレバー T側", "ก้านซูมฝั่ง T", "Tuas Zoom T", "變焦撥杆 T 端"),
-                 row_y0 + s_ctrl.row_cnt * row_step, row_h, row_ty);
-#endif
-    add_ctrl_row(ZVP_CTRL_ROW_C1, ZVP_TR("C1 按键唤醒", "C1 Hotkey", "Phím C1", "C1 キー起動", "ปุ่มลัด C1", "Tombol C1", "C1 按鍵喚醒"),
-                 row_y0 + s_ctrl.row_cnt * row_step, row_h, row_ty);
-#if ZVP_FEAT_PALETTE || ZVP_FEAT_LUT
-    add_ctrl_row(ZVP_CTRL_ROW_FN_LONG, ZVP_TR("Fn 键长按", "Fn Long Press", "Giữ Fn", "Fn キー長押し", "กด Fn ค้าง", "Tahan Tombol Fn", "Fn 鍵長按"),
                  row_y0 + s_ctrl.row_cnt * row_step, row_h, row_ty);
 #endif
 #if ZVP_FEAT_ZOOM_LEVER
@@ -445,33 +322,6 @@ static void control_build(zvp_ui_t *ui, lv_obj_t *page)
     (void)bot_sub_y;
     (void)bot_col;
 
-#if ZVP_FEAT_LUT
-    {
-        int32_t cx = 16 + bot_col * (bot_w + 10);
-        s_ctrl.card_edge = lv_button_create(s_ctrl.home_box);
-        lv_obj_set_pos(s_ctrl.card_edge, cx, bot_y);
-        lv_obj_set_size(s_ctrl.card_edge, bot_w, bot_h);
-        zvp_ui_style_m1_card(s_ctrl.card_edge, false);
-        lv_obj_add_event_cb(s_ctrl.card_edge, on_edge_card_clicked, LV_EVENT_CLICKED, NULL);
-        lv_obj_t *lt_ed = zvp_ui_make_label(s_ctrl.card_edge,
-                                            ZVP_TR("左滑滤镜抽屉", "Left Swipe LUT", "Vuốt trái LUT", "左スワイプでフィルタ", "ปัดซ้ายเปิดฟิลเตอร์", "Geser Kiri LUT", "左滑濾鏡抽屜"),
-                                            &zvp_font_zh20, ZVP_COLOR_WHITE);
-        lv_obj_set_pos(lt_ed, 12, bot_title_y);
-        lv_obj_set_width(lt_ed, bot_w - 20);
-        lv_label_set_long_mode(lt_ed, LV_LABEL_LONG_CLIP);
-        s_ctrl.badge_edge = zvp_ui_make_m1_badge(s_ctrl.card_edge, &s_ctrl.lbl_edge_badge);
-        lv_obj_set_pos(s_ctrl.badge_edge, 12, bot_badge_y);
-        lv_obj_t *ed_sub = zvp_ui_make_label(s_ctrl.card_edge,
-                                             ZVP_TR("左缘内滑呼出滤镜", "Swipe from left", "Vuốt từ trái", "左端から内へスワイプ", "ปัดจากขอบซ้าย", "Geser dari kiri", "左緣內滑撥出濾鏡"),
-                                             &zvp_font_zh18, ZVP_COLOR_TEXT_DIS);
-        lv_obj_set_pos(ed_sub, 12, bot_sub_y);
-        lv_obj_set_width(ed_sub, bot_w - 20);
-        lv_label_set_long_mode(ed_sub, LV_LABEL_LONG_CLIP);
-        s_ctrl.bot_cards[s_ctrl.bot_cnt++] = s_ctrl.card_edge;
-        bot_col++;
-    }
-#endif
-
 #if ZVP_FEAT_POSE_GUIDE
     {
         int32_t cx = 16 + bot_col * (bot_w + 10);
@@ -495,33 +345,6 @@ static void control_build(zvp_ui_t *ui, lv_obj_t *page)
         lv_obj_set_width(pe_sub, bot_w - 20);
         lv_label_set_long_mode(pe_sub, LV_LABEL_LONG_CLIP);
         s_ctrl.bot_cards[s_ctrl.bot_cnt++] = s_ctrl.card_pose_edge;
-        bot_col++;
-    }
-#endif
-
-#if ZVP_FEAT_NATIVE_TOUCH
-    {
-        int32_t cx = 16 + bot_col * (bot_w + 10);
-        s_ctrl.card_mtouch = lv_button_create(s_ctrl.home_box);
-        lv_obj_set_pos(s_ctrl.card_mtouch, cx, bot_y);
-        lv_obj_set_size(s_ctrl.card_mtouch, bot_w, bot_h);
-        zvp_ui_style_m1_card(s_ctrl.card_mtouch, false);
-        lv_obj_add_event_cb(s_ctrl.card_mtouch, on_mtouch_card_clicked, LV_EVENT_CLICKED, NULL);
-        lv_obj_t *lt_mt = zvp_ui_make_label(s_ctrl.card_mtouch,
-                                            ZVP_TR("原厂菜单触控", "Menu/Fn Touch", "Chạm Menu gốc", "純正メニュータッチ", "แตะเมนูกล้อง", "Sentuh Menu/Fn", "原廠選單觸控"),
-                                            &zvp_font_zh20, ZVP_COLOR_WHITE);
-        lv_obj_set_pos(lt_mt, 12, bot_title_y);
-        lv_obj_set_width(lt_mt, bot_w - 20);
-        lv_label_set_long_mode(lt_mt, LV_LABEL_LONG_CLIP);
-        s_ctrl.badge_mtouch = zvp_ui_make_m1_badge(s_ctrl.card_mtouch, &s_ctrl.lbl_mtouch_badge);
-        lv_obj_set_pos(s_ctrl.badge_mtouch, 12, bot_badge_y);
-        s_ctrl.lbl_mtouch_desc = zvp_ui_make_label(s_ctrl.card_mtouch,
-                                                   ZVP_TR("点滑操作原厂菜单", "Touch native menu", "Chạm menu gốc", "純正メニューをタッチ操作", "แตะเมนูเดิมได้", "Sentuh menu asli", "點滑操作原廠選單"),
-                                                   &zvp_font_zh18, ZVP_COLOR_TEXT_DIS);
-        lv_obj_set_pos(s_ctrl.lbl_mtouch_desc, 12, bot_sub_y);
-        lv_obj_set_width(s_ctrl.lbl_mtouch_desc, bot_w - 20);
-        lv_label_set_long_mode(s_ctrl.lbl_mtouch_desc, LV_LABEL_LONG_CLIP);
-        s_ctrl.bot_cards[s_ctrl.bot_cnt++] = s_ctrl.card_mtouch;
         bot_col++;
     }
 #endif
@@ -621,6 +444,7 @@ static void control_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt)
 
     for (int i = 0; i < s_ctrl.row_cnt; ++i) {
         lv_obj_t *lv = s_ctrl.row_vals[i];
+        (void)lv;
         switch (s_ctrl.row_kinds[i]) {
 #if ZVP_FEAT_ZOOM_LEVER
         case ZVP_CTRL_ROW_ZOOM_W: {
@@ -661,42 +485,10 @@ static void control_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt)
             break;
         }
 #endif
-        case ZVP_CTRL_ROW_C1: {
-            bool c1_excl = (rt->input.c1_mode == ZVP_C1_MODE_SHORT_EXCLUSIVE);
-            zvp_ui_set_label_if_changed(lv,
-                                        c1_excl ? ZVP_TR("短按独占开关", "Short Tap", "Nhấn ngắn", "短押し専有", "กดสั้น", "Tekan Singkat", "短按獨佔開關")
-                                                : ZVP_TR("长按 1s 呼出", "Hold 1s", "Giữ 1s", "1秒長押し", "กดค้าง 1 วิ", "Tahan 1d", "長按 1s 撥出"));
-            lv_obj_set_style_text_color(lv, ZVP_COLOR_WHITE, 0);
-            break;
-        }
-#if ZVP_FEAT_PALETTE || ZVP_FEAT_LUT
-        case ZVP_CTRL_ROW_FN_LONG: {
-            const char *fn_txt = ZVP_TR("关闭长按 (原厂 Fn)", "OFF (Stock Fn)", "Tắt giữ (Fn gốc)", "長押し切 (純正 Fn)", "ปิดกดค้าง (Fn เดิม)", "OFF (Fn Asli)", "關閉長按 (原廠 Fn)");
-            lv_color_t fn_col = ZVP_COLOR_TEXT_SUB;
-            if (rt->input.fn_long_mode == ZVP_FN_LONG_LUT) {
-                fn_txt = ZVP_TR("长按打开滤镜", "Hold -> Filters", "Giữ -> Bộ lọc", "長押しでフィルタ", "กดค้างเปิดฟิลเตอร์", "Tahan -> Filter", "長按開啟濾鏡");
-                fn_col = ZVP_COLOR_EDIT_GREEN;
-            } else if (rt->input.fn_long_mode == ZVP_FN_LONG_PALETTE) {
-                fn_txt = ZVP_TR("长按打开调色盘", "Hold -> Color Pad", "Giữ -> Bảng màu", "長押しでパレット", "กดค้างเปิดพาเลตต์", "Tahan -> Palet", "長按開啟調色盤");
-                fn_col = ZVP_COLOR_EDIT_GREEN;
-            }
-            zvp_ui_set_label_if_changed(lv, fn_txt);
-            lv_obj_set_style_text_color(lv, fn_col, 0);
-            break;
-        }
-#endif
         default:
             break;
         }
     }
-
-#if ZVP_FEAT_LUT
-    zvp_ui_set_m1_card_active(s_ctrl.card_edge, rt->input.edge_swipe_enabled);
-    zvp_ui_set_m1_badge(s_ctrl.badge_edge, s_ctrl.lbl_edge_badge,
-                        rt->input.edge_swipe_enabled ? ZVP_TR("已开启", "ON", "Bật", "有効", "เปิด", "ON", "已開啟")
-                                                     : ZVP_TR("已关闭", "OFF", "Tắt", "無効", "ปิด", "OFF", "已關閉"),
-                        rt->input.edge_swipe_enabled ? ZVP_UI_TONE_GREEN : ZVP_UI_TONE_NEUTRAL);
-#endif
 
 #if ZVP_FEAT_POSE_GUIDE
     zvp_ui_set_m1_card_active(s_ctrl.card_pose_edge, rt->input.pose_edge_swipe_enabled);
@@ -704,25 +496,6 @@ static void control_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt)
                         rt->input.pose_edge_swipe_enabled ? ZVP_TR("已开启", "ON", "Bật", "有効", "เปิด", "ON", "已開啟")
                                                           : ZVP_TR("已关闭", "OFF", "Tắt", "無効", "ปิด", "OFF", "已關閉"),
                         rt->input.pose_edge_swipe_enabled ? ZVP_UI_TONE_GREEN : ZVP_UI_TONE_NEUTRAL);
-#endif
-
-#if ZVP_FEAT_NATIVE_TOUCH
-    zvp_menu_touch_stats_t mtf;
-    zvp_menu_touch_get_stats(&mtf);
-    zvp_ui_set_m1_card_active(s_ctrl.card_mtouch, rt->native_menu_touch_enabled);
-    zvp_ui_set_m1_badge(s_ctrl.badge_mtouch, s_ctrl.lbl_mtouch_badge,
-                        rt->native_menu_touch_enabled ? ZVP_TR("已开启", "ON", "Bật", "有効", "เปิด", "ON", "已開啟")
-                                                      : ZVP_TR("已关闭", "OFF", "Tắt", "無効", "ปิด", "OFF", "已關閉"),
-                        rt->native_menu_touch_enabled ? ZVP_UI_TONE_GREEN : ZVP_UI_TONE_NEUTRAL);
-    if (s_ctrl.lbl_mtouch_desc) {
-        char mtbuf[64];
-        snprintf(mtbuf, sizeof(mtbuf),
-                 rt->native_menu_touch_enabled
-                     ? ZVP_TR("已激活 · 触摸 %u 次", "Active · %u hits", "Bật · %u lần", "有効 · タッチ %u 回", "ทำงาน · แตะ %u ครั้ง", "Aktif · %u ketuk", "已啟用 · 觸控 %u 次")
-                     : ZVP_TR("恢复原厂无触控逻辑", "Stock non-touch menu", "Menu gốc", "純正非タッチへ戻す", "ใช้เมนูเดิมไม่แตะ", "Menu asli tanpa sentuh", "恢復原廠無觸控邏輯"),
-                 (unsigned)mtf.events_handled);
-        zvp_ui_set_label_if_changed(s_ctrl.lbl_mtouch_desc, mtbuf);
-    }
 #endif
 
 #if ZVP_FEAT_ZOOM_LEVER
@@ -834,21 +607,9 @@ static void trigger_bot_card(zvp_runtime_t *rt, lv_obj_t *card)
 {
     (void)rt;
     if (!card) return;
-#if ZVP_FEAT_LUT
-    if (card == s_ctrl.card_edge) {
-        trigger_edge_swipe_toggle(rt, "key");
-        return;
-    }
-#endif
 #if ZVP_FEAT_POSE_GUIDE
     if (card == s_ctrl.card_pose_edge) {
         trigger_pose_edge_toggle(rt, "key");
-        return;
-    }
-#endif
-#if ZVP_FEAT_NATIVE_TOUCH
-    if (card == s_ctrl.card_mtouch) {
-        trigger_native_touch_toggle(rt, "key");
         return;
     }
 #endif
@@ -868,11 +629,6 @@ static bool control_on_key(zvp_ui_t *ui, zvp_runtime_t *rt, uint32_t act_mask)
                 else if (s_ctrl.bot_cnt > 0) zvp_ui_set_focus_obj(ui, s_ctrl.bot_cards[0]);
             } else if (act_mask & (ZVP_ACT_NAV_ENTER | ZVP_ACT_NAV_RIGHT)) {
                 trigger_row_kind(ui, rt, s_ctrl.row_kinds[i], "key");
-#if ZVP_FEAT_PALETTE || ZVP_FEAT_LUT
-            } else if ((act_mask & ZVP_ACT_NAV_LEFT) &&
-                       s_ctrl.row_kinds[i] == ZVP_CTRL_ROW_FN_LONG) {
-                trigger_fn_long_cycle(rt, -1, "key_left");
-#endif
             }
             return true;
         }
