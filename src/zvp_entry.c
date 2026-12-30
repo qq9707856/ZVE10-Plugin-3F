@@ -657,9 +657,12 @@ typedef struct zvp_prefs_disk {
     uint8_t  raw14_silent_bracket;
     uint8_t  raw14_reserved[2];
     /* --- v18 追加区：右上角状态浮窗开关与白平衡优化开关 ---
+     * 温度浮窗已随 3F 精简版摘除，原 temp_overlay_enabled 槽位改为保留字节，
+     * 固定写 0。**结构体大小必须保持不变**：该数组用于把本区对齐到 4 字节，
+     * 若擅自缩短会导致旧版本落盘的 prefs 文件被误判为损坏。
      * temp_reserved[0] 复用为白平衡优化持久化开关（0=关闭/原厂, 1=开启），
      * 保持 v18 文件总长不变且旧配置自动回落为默认关闭。 */
-    uint8_t  temp_overlay_enabled; /* 0=关闭（缺省）, 1=开启 */
+    uint8_t  temp_overlay_reserved; /* 温度浮窗已摘除，固定写 0 */
     uint8_t  temp_reserved[3];     /* [0]=awb_opt_enabled, [1..2]=保留对齐 */
 } zvp_prefs_disk_t;
 
@@ -859,7 +862,8 @@ void zvp_runtime_save_prefs(void)
     cfg.raw14_reserved[0]    = g_rt.raw14.enabled ? 1u : 0u;
     cfg.raw14_reserved[1]    = ZVP_RAW14_PREFS_OPTIN_MAGIC;
 #endif
-    cfg.temp_overlay_enabled = g_rt.temp_display_enabled ? 1u : 0u;
+    /* 温度浮窗已摘除：原开关槽位固定写 0，保持 prefs 文件布局不变 */
+    cfg.temp_overlay_reserved = 0u;
 #if ZVP_ENABLE_AWB_PATCH
     cfg.temp_reserved[0]     = g_rt.awb_opt_enabled ? 1u : 0u;
 #endif
@@ -1361,8 +1365,6 @@ int zvp_runtime_full_reset_cb(void *user_data)
 
     int first_err = 0;
     zvp_ui_reset_state(&rt->ui);
-    /* 温度浮窗属于系统页设置，不在任何模块 reset_factory 内，这里统一归零 */
-    rt->temp_display_enabled = false;
 #if ZVP_FEAT_HIRES
     {
         int movie_rc = zvp_bridge_restore_movie_rec_snapshot();
@@ -1710,9 +1712,7 @@ static void load_prefs_and_apply(void)
     }
     zvp_raw14_patch_sanitize(&g_rt.raw14);
 #endif
-    /* 状态浮窗温度开关（v18 起；旧配置无此域 → 默认关闭） */
-    g_rt.temp_display_enabled = (cfg.version >= ZVP_PREFS_VERSION_V18) &&
-                                (cfg.temp_overlay_enabled != 0u);
+    /* 温度浮窗已摘除：原开关槽位不再读取（旧配置里的值被忽略） */
 #if ZVP_ENABLE_AWB_PATCH
     g_rt.awb_opt_enabled = (cfg.version >= ZVP_PREFS_VERSION_V18) &&
                            (cfg.temp_reserved[0] != 0u);
@@ -2111,8 +2111,6 @@ static void zvp_on_preload_init(void)
 {
     __atomic_store_n(&s_is_im_process, false, __ATOMIC_RELEASE);
     memset(&g_rt, 0, sizeof(g_rt));
-    g_rt.temp_box_c10 = -1;
-    g_rt.temp_batt_c10 = -1;
 #if ZVP_FEAT_ZOOM_LEVER
     /* 拨盘事件队列须在任何输入线程推送之前完成槽位序号初始化 */
     zvp_mode_dial_queue_init(&g_rt.mode_dial_events);
@@ -2623,20 +2621,7 @@ static void runtime_on_animate_at(uint64_t now)
     if (!g_rt.plugin_active) {
         return;
     }
-    if (g_rt.guard_cleared) {
-        zvp_temp_monitor_launch();
-    }
-    /* 温度读数变化时（UI 线程内）触发一次浮窗同步 */
-    {
-        static int s_last_tbox = -9999, s_last_tbatt = -9999;
-        if (g_rt.temp_box_c10 != s_last_tbox || g_rt.temp_batt_c10 != s_last_tbatt) {
-            s_last_tbox = g_rt.temp_box_c10;
-            s_last_tbatt = g_rt.temp_batt_c10;
-            if (g_rt.temp_display_enabled) {
-                zvp_ui_sync_overlay(&g_rt.ui);
-            }
-        }
-    }
+    /* 温度浮窗已摘除：不再启动温度监听线程，也不做温度变化触发的浮窗同步 */
 
     /* 0. 在 UI 主线程安全打印左缘触控/门禁诊断日志（限前 30 条左/右缘 DOWN 或 OPEN_LUT_DRAWER） */
     static uint32_t s_ed_logs = 0u;
@@ -2956,8 +2941,6 @@ static void runtime_on_animate_at(uint64_t now)
 #endif
     bool overlay_active = zvp_input_has_active_overlay(&g_rt.input) || safety_toast_active ||
                           pbf_active;
-    bool temp_overlay_active = !g_rt.input.menu_visible && !g_rt.input.lut_drawer_open &&
-                               g_rt.temp_display_enabled && g_rt.temp_valid;
 #if ZVP_FEAT_REC_LOCK
     bool awbl_overlay_active = !g_rt.input.menu_visible && !g_rt.input.lut_drawer_open &&
                                !g_rt.input.playback_active &&
@@ -2979,8 +2962,8 @@ static void runtime_on_animate_at(uint64_t now)
 #else
     bool lut_badge_overlay_active = false;
 #endif
-    bool status_overlay_active = temp_overlay_active || awbl_overlay_active ||
-                                 lut_badge_overlay_active;
+    /* 温度浮窗已摘除：status_overlay 只剩 AWB 锁定指示与滤镜名浮窗 */
+    bool status_overlay_active = awbl_overlay_active || lut_badge_overlay_active;
     bool any_display_active = overlay_active || status_overlay_active || pose_overlay_active;
 #if ZVP_FEAT_ASPECT
     bool aspect_active = zvp_aspect_should_display(&g_rt.aspect, g_rt.input.menu_visible);

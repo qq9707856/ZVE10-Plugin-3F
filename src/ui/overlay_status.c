@@ -28,10 +28,11 @@
 #define ZVP_OV_LUT_TEXT_X 1
 #endif
 
+/* 温度浮窗已摘除（机身/电池温度）。
+ * 仅保留 AWB 锁定指示（OV_AWBL，依赖 ZVP_FEAT_REC_LOCK）与滤镜名浮窗（LUT badge）。
+ * OV_BOX / OV_BATT 及其浮窗 s_ov.win 已随温度浮窗一并删除。 */
 enum {
     OV_AWBL = 0,
-    OV_BOX,
-    OV_BATT,
     OV_ITEM_CNT
 };
 
@@ -46,7 +47,9 @@ typedef struct {
 } ov_item_t;
 
 typedef struct {
+#if ZVP_FEAT_REC_LOCK
     lv_obj_t *win;
+#endif
     ov_item_t it[OV_ITEM_CNT];
     bool      shown;
 #if ZVP_FEAT_LUT
@@ -92,6 +95,9 @@ void zvp_ui_overlay_status_build(zvp_ui_t *ui, lv_obj_t *scr)
     (void)ui;
     memset(&s_ov, 0, sizeof(s_ov));
 
+#if ZVP_FEAT_REC_LOCK
+    /* 右上角合并状态浮窗：仅承载 AWB 锁定指示（OV_AWBL）。
+     * 温度浮窗（机身/电池温度）已随 3F 精简版摘除。 */
     s_ov.win = lv_obj_create(scr);
     lv_obj_set_pos(s_ov.win, ZVP_OV_WIN_X, ZVP_OV_WIN_Y);
     lv_obj_set_size(s_ov.win, ZVP_OV_WIN_W, ZVP_OV_WIN_H);
@@ -107,8 +113,7 @@ void zvp_ui_overlay_status_build(zvp_ui_t *ui, lv_obj_t *scr)
     lv_obj_add_flag(s_ov.win, LV_OBJ_FLAG_HIDDEN);
 
     ov_item_build(&s_ov.it[OV_AWBL], s_ov.win, ZVP_COLOR_FOCUS_AMBER);
-    ov_item_build(&s_ov.it[OV_BOX], s_ov.win, ZVP_COLOR_WHITE);
-    ov_item_build(&s_ov.it[OV_BATT], s_ov.win, ZVP_COLOR_EDIT_GREEN);
+#endif
 
 #if ZVP_FEAT_LUT
     s_ov.lut_win = lv_obj_create(scr);
@@ -189,13 +194,12 @@ static void ov_set_vis(ov_item_t *it, bool vis)
     s_ov.pending = true;
 }
 
+#if ZVP_FEAT_REC_LOCK
 static int32_t ov_gap(int left, int right)
 {
+    (void)right;
     if (left == OV_AWBL) {
         return 8;
-    }
-    if (left == OV_BOX && right == OV_BATT) {
-        return 6;
     }
     return 5;
 }
@@ -203,7 +207,7 @@ static int32_t ov_gap(int left, int right)
 /* 从右向左对齐到原厂电池位右缘；只做增量摆放，位置不变不触碰对象 */
 static void ov_relayout(void)
 {
-    static const int k_order[OV_ITEM_CNT] = { OV_AWBL, OV_BOX, OV_BATT };
+    static const int k_order[OV_ITEM_CNT] = { OV_AWBL };
     int seq[OV_ITEM_CNT];
     int n = 0;
     int32_t total = 0;
@@ -245,73 +249,37 @@ static void ov_relayout(void)
         }
     }
 }
+#endif /* ZVP_FEAT_REC_LOCK */
 
-static void ov_fmt_temp(char *dst, size_t cap, int c10)
-{
-    if (c10 < 0) {
-        if (cap > 0u) {
-            dst[0] = '\0';
-        }
-        return;
-    }
-    int whole = c10 / 10;
-    int frac = c10 % 10;
-    if (frac < 0) {
-        frac = -frac;
-    }
-    snprintf(dst, cap, "%d.%d°", whole, frac);
-}
+/* 温度格式化：随温度浮窗一并摘除 */
 
 void zvp_ui_overlay_status_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt)
 {
     (void)ui;
-    if (!s_ov.win || !rt) {
+    if (!rt) {
         return;
     }
 
-    /* AWB 锁定指示（琥珀色 "AWB-L"）与机身/电池温度数值 */
 #if ZVP_FEAT_REC_LOCK
+    if (!s_ov.win) {
+        return;
+    }
+    /* AWB 锁定指示（琥珀色 "AWB-L"）。温度浮窗已摘除。 */
     bool awbl_vis = !rt->input.playback_active &&
                     zvp_rec_lock_is_awb_locked(&rt->rec_lock);
-#else
-    bool awbl_vis = false;
-#endif
     ov_set_vis(&s_ov.it[OV_AWBL], awbl_vis);
     if (awbl_vis) {
         ov_set_text(&s_ov.it[OV_AWBL], "AWB-L");
         ov_set_color(&s_ov.it[OV_AWBL], ZVP_COLOR_FOCUS_AMBER);
     }
 
-    bool temp_on = rt->temp_display_enabled && rt->temp_valid;
-    bool box_vis = temp_on && rt->temp_box_c10 >= 0;
-    bool batt_vis = temp_on && rt->temp_batt_c10 >= 0;
-
-    ov_set_vis(&s_ov.it[OV_BOX], box_vis);
-    if (box_vis) {
-        char buf[16];
-        ov_fmt_temp(buf, sizeof(buf), rt->temp_box_c10);
-        ov_set_text(&s_ov.it[OV_BOX], buf);
-        ov_set_color(&s_ov.it[OV_BOX],
-                     (rt->temp_box_c10 >= 600) ? ZVP_COLOR_DANGER_RED
-                     : (rt->temp_box_c10 >= 500) ? ZVP_COLOR_FOCUS_AMBER
-                                                 : ZVP_COLOR_WHITE);
-    }
-    ov_set_vis(&s_ov.it[OV_BATT], batt_vis);
-    if (batt_vis) {
-        char buf[16];
-        ov_fmt_temp(buf, sizeof(buf), rt->temp_batt_c10);
-        ov_set_text(&s_ov.it[OV_BATT], buf);
-        ov_set_color(&s_ov.it[OV_BATT],
-                     (rt->temp_batt_c10 >= 550) ? ZVP_COLOR_DANGER_RED
-                     : (rt->temp_batt_c10 >= 450) ? ZVP_COLOR_FOCUS_AMBER
-                                                  : ZVP_COLOR_EDIT_GREEN);
-    }
-
     ov_relayout();
+#endif
 }
 
 void zvp_ui_overlay_status_sync(zvp_ui_t *ui, bool show, const zvp_runtime_t *rt)
 {
+#if ZVP_FEAT_REC_LOCK
     if (!s_ov.win) {
         return;
     }
@@ -327,6 +295,12 @@ void zvp_ui_overlay_status_sync(zvp_ui_t *ui, bool show, const zvp_runtime_t *rt
         lv_obj_add_flag(s_ov.win, LV_OBJ_FLAG_HIDDEN);
         s_ov.pending = true;
     }
+#else
+    /* REC_LOCK 未编译：右上角状态浮窗（含温度）整体不存在 */
+    (void)ui;
+    (void)show;
+    (void)rt;
+#endif
 }
 
 #if ZVP_FEAT_LUT

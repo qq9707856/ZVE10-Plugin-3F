@@ -10,10 +10,6 @@ typedef struct zvp_sys_ui_ctx {
     lv_obj_t *lbl_flip_badge;
     lv_obj_t *lbl_flip_desc;
 
-    lv_obj_t *card_temp;
-    lv_obj_t *badge_temp;
-    lv_obj_t *lbl_temp_badge;
-
 #if ZVP_FEAT_WIFI5G
     lv_obj_t *card_wifi;
     lv_obj_t *badge_wifi;
@@ -57,26 +53,6 @@ static void trigger_wifi5g_toggle(zvp_runtime_t *rt, const char *src)
     zvp_ui_refresh(&rt->ui);
 }
 #endif
-
-static void trigger_temp_toggle(zvp_runtime_t *rt, const char *src)
-{
-    if (!rt) return;
-    rt->temp_display_enabled = !rt->temp_display_enabled;
-    zvp_runtime_save_prefs();
-    zvp_logf("ui temp_overlay(%s) -> %d", src ? src : "?", rt->temp_display_enabled ? 1 : 0);
-    zvp_ui_refresh(&rt->ui);
-    zvp_ui_sync_overlay(&rt->ui);
-}
-
-static void on_temp_clicked(lv_event_t *e)
-{
-    (void)e;
-    zvp_runtime_t *rt = zvp_runtime_get();
-    if (rt) {
-        zvp_ui_set_focus_obj(&rt->ui, s_sys.card_temp);
-        trigger_temp_toggle(rt, "touch");
-    }
-}
 
 #if ZVP_FEAT_WIFI_SHELL
 static void trigger_wshell_toggle(zvp_runtime_t *rt, const char *src)
@@ -199,20 +175,6 @@ static void system_build(zvp_ui_t *ui, lv_obj_t *page)
     lv_label_set_long_mode(s_sys.lbl_wifi_desc, LV_LABEL_LONG_CLIP);
 #endif
 
-    /* 2.5 温度浮窗（通栏） */
-    s_sys.card_temp = lv_button_create(root);
-    lv_obj_set_pos(s_sys.card_temp, 16, 120);
-    lv_obj_set_size(s_sys.card_temp, 608, 42);
-    zvp_ui_style_m1_card(s_sys.card_temp, false);
-    lv_obj_add_event_cb(s_sys.card_temp, on_temp_clicked, LV_EVENT_CLICKED, NULL);
-
-    lv_obj_t *lt_tp = zvp_ui_make_label(s_sys.card_temp,
-                                        ZVP_TR("温度浮窗 (常显机身/电源温度)", "Temp Overlay (Body / Battery)", "Nhiệt độ (Thân / Pin)", "温度表示 (本体/バッテリー)", "แสดงอุณหภูมิ (ตัว/แบต)", "Info Suhu (Bodi / Baterai)", "溫度浮窗 (常顯機身/電源溫度)"),
-                                        &zvp_font_zh20, ZVP_COLOR_WHITE);
-    lv_obj_set_pos(lt_tp, 16, 9);
-    s_sys.badge_temp = zvp_ui_make_m1_badge(s_sys.card_temp, &s_sys.lbl_temp_badge);
-    lv_obj_set_pos(s_sys.badge_temp, 520, 10);
-
 #if ZVP_FEAT_WIFI_SHELL
     /* 2.8 Wi-Fi Debug Shell 开关（紧凑通栏，不遮挡安全复位与底栏） */
     s_sys.card_wshell = lv_button_create(root);
@@ -229,9 +191,10 @@ static void system_build(zvp_ui_t *ui, lv_obj_t *page)
     lv_obj_set_pos(s_sys.badge_wshell, 520, 10);
 #endif
 
-    /* 3. 中排通栏：安全复位（两步确认） */
+    /* 3. 中排通栏：安全复位（两步确认）
+     * 温度浮窗已摘除，安全复位由原 170/216 位上移到 120 位，填补空行 */
     s_sys.btn_recovery = lv_button_create(root);
-    lv_obj_set_pos(s_sys.btn_recovery, 16, ZVP_FEAT_WIFI_SHELL ? 216 : 170);
+    lv_obj_set_pos(s_sys.btn_recovery, 16, ZVP_FEAT_WIFI_SHELL ? 216 : 120);
     lv_obj_set_size(s_sys.btn_recovery, 608, ZVP_FEAT_WIFI_SHELL ? 74 : 96);
     zvp_ui_style_m1_card(s_sys.btn_recovery, false);
     lv_obj_add_event_cb(s_sys.btn_recovery, on_recovery_clicked, LV_EVENT_CLICKED, NULL);
@@ -288,12 +251,6 @@ static void system_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt)
                                            ? ZVP_TR("自动跟随 · 当前 180°", "Auto · Now 180°", "Tự động · 180°", "自動追従 · 現在 180°", "อัตโนมัติ · ตอนนี้ 180°", "Oto · Kini 180°", "自動跟隨 · 當前 180°")
                                            : ZVP_TR("自动跟随 · 当前正向", "Auto · Now Normal", "Tự động · Thường", "自動追従 · 現在 正立", "อัตโนมัติ · ตอนนี้ปกติ", "Oto · Kini Normal", "自動跟隨 · 當前正向"))
                                     : ZVP_TR("锁定正向不翻转", "Keep Normal", "Giữ nguyên", "正立固定 (反転なし)", "ล็อกแนวปกติ", "Tetap Normal", "鎖定正向不翻轉"));
-
-    zvp_ui_set_m1_card_active(s_sys.card_temp, rt->temp_display_enabled);
-    zvp_ui_set_m1_badge(s_sys.badge_temp, s_sys.lbl_temp_badge,
-                        rt->temp_display_enabled ? ZVP_TR("已开启", "ON", "Bật", "有効", "เปิด", "ON", "已開啟")
-                                                 : ZVP_TR("已关闭", "OFF", "Tắt", "無効", "ปิด", "OFF", "已關閉"),
-                        rt->temp_display_enabled ? ZVP_UI_TONE_GREEN : ZVP_UI_TONE_NEUTRAL);
 
 #if ZVP_FEAT_WIFI5G
     bool wifi_on = rt->wifi.enabled;
@@ -381,14 +338,15 @@ static bool system_on_key(zvp_ui_t *ui, zvp_runtime_t *rt, uint32_t act_mask)
 {
     lv_obj_t *cur = ui->focused_obj;
 
+    /* 温度浮窗已摘除，系统页焦点链为：屏幕翻转 → 5GHz Wi-Fi → 安全复位 */
     if (cur == s_sys.card_flip) {
         if (act_mask & (ZVP_ACT_NAV_UP | ZVP_ACT_DIAL_PREV)) zvp_ui_shell_focus_active_tab(ui);
 #if ZVP_FEAT_WIFI5G
-        else if (act_mask & (ZVP_ACT_NAV_RIGHT | ZVP_ACT_DIAL_NEXT)) zvp_ui_set_focus_obj(ui, s_sys.card_wifi);
+        else if (act_mask & (ZVP_ACT_NAV_RIGHT | ZVP_ACT_DIAL_NEXT | ZVP_ACT_NAV_DOWN))
+            zvp_ui_set_focus_obj(ui, s_sys.card_wifi);
 #else
-        else if (act_mask & ZVP_ACT_DIAL_NEXT) zvp_ui_set_focus_obj(ui, s_sys.card_temp);
+        else if (act_mask & (ZVP_ACT_NAV_DOWN | ZVP_ACT_DIAL_NEXT)) zvp_ui_set_focus_obj(ui, s_sys.btn_recovery);
 #endif
-        else if (act_mask & ZVP_ACT_NAV_DOWN) zvp_ui_set_focus_obj(ui, s_sys.card_temp);
         else if (act_mask & ZVP_ACT_NAV_ENTER) trigger_auto_flip_toggle(rt, "key");
         return true;
     }
@@ -396,35 +354,19 @@ static bool system_on_key(zvp_ui_t *ui, zvp_runtime_t *rt, uint32_t act_mask)
     if (cur == s_sys.card_wifi) {
         if (act_mask & ZVP_ACT_NAV_UP) zvp_ui_shell_focus_active_tab(ui);
         else if (act_mask & (ZVP_ACT_NAV_LEFT | ZVP_ACT_DIAL_PREV)) zvp_ui_set_focus_obj(ui, s_sys.card_flip);
-        else if (act_mask & (ZVP_ACT_NAV_DOWN | ZVP_ACT_DIAL_NEXT)) zvp_ui_set_focus_obj(ui, s_sys.card_temp);
+        else if (act_mask & (ZVP_ACT_NAV_DOWN | ZVP_ACT_DIAL_NEXT)) zvp_ui_set_focus_obj(ui, s_sys.btn_recovery);
         else if (act_mask & ZVP_ACT_NAV_ENTER) trigger_wifi5g_toggle(rt, "key");
         return true;
     }
 #endif
-    if (cur == s_sys.card_temp) {
-        if (act_mask & (ZVP_ACT_NAV_UP | ZVP_ACT_DIAL_PREV)) zvp_ui_set_focus_obj(ui, s_sys.card_flip);
-#if ZVP_FEAT_WIFI_SHELL
-        else if (act_mask & (ZVP_ACT_NAV_DOWN | ZVP_ACT_DIAL_NEXT)) zvp_ui_set_focus_obj(ui, s_sys.card_wshell);
-#else
-        else if (act_mask & (ZVP_ACT_NAV_DOWN | ZVP_ACT_DIAL_NEXT)) zvp_ui_set_focus_obj(ui, s_sys.btn_recovery);
-#endif
-        else if (act_mask & ZVP_ACT_NAV_ENTER) trigger_temp_toggle(rt, "key");
-        return true;
-    }
-#if ZVP_FEAT_WIFI_SHELL
-    if (cur == s_sys.card_wshell) {
-        if (act_mask & (ZVP_ACT_NAV_UP | ZVP_ACT_DIAL_PREV)) zvp_ui_set_focus_obj(ui, s_sys.card_temp);
-        else if (act_mask & (ZVP_ACT_NAV_DOWN | ZVP_ACT_DIAL_NEXT)) zvp_ui_set_focus_obj(ui, s_sys.btn_recovery);
-        else if (act_mask & ZVP_ACT_NAV_ENTER) trigger_wshell_toggle(rt, "key");
-        return true;
-    }
-#endif
     if (cur == s_sys.btn_recovery) {
-#if ZVP_FEAT_WIFI_SHELL
-        if (act_mask & (ZVP_ACT_NAV_UP | ZVP_ACT_DIAL_PREV)) zvp_ui_set_focus_obj(ui, s_sys.card_wshell);
+        if (act_mask & (ZVP_ACT_NAV_UP | ZVP_ACT_DIAL_PREV)) {
+#if ZVP_FEAT_WIFI5G
+            zvp_ui_set_focus_obj(ui, s_sys.card_wifi);
 #else
-        if (act_mask & (ZVP_ACT_NAV_UP | ZVP_ACT_DIAL_PREV)) zvp_ui_set_focus_obj(ui, s_sys.card_temp);
+            zvp_ui_set_focus_obj(ui, s_sys.card_flip);
 #endif
+        }
         else if (act_mask & ZVP_ACT_NAV_ENTER) trigger_recovery(rt, "key");
         return true;
     }

@@ -399,9 +399,10 @@ void zvp_ui_refresh(zvp_ui_t *ui)
             zvp_ui_overlay_lut_badge_refresh(ui, rt);
         }
 #endif
-        if (rt->temp_display_enabled) {
-            zvp_ui_overlay_status_refresh(ui, rt);
-        }
+#if ZVP_FEAT_REC_LOCK
+        /* 右上角状态浮窗（AWB 锁定指示）。温度浮窗已摘除。 */
+        zvp_ui_overlay_status_refresh(ui, rt);
+#endif
 #if ZVP_FEAT_FOCUS_BRACKET
         if (zvp_fb_is_running(&rt->fb) && k_page_ops[ZVP_PAGE_TOOLS] &&
             k_page_ops[ZVP_PAGE_TOOLS]->refresh) {
@@ -571,15 +572,14 @@ void zvp_ui_sync_overlay(zvp_ui_t *ui)
 #if ZVP_FEAT_POSE_GUIDE
     show_pose = zvp_ui_pose_overlay_should_show(ui, rt);
 #endif
-    bool show_temp = (!show_menu && !show_drawer && rt->temp_display_enabled &&
-                      rt->temp_valid);
 #if ZVP_FEAT_REC_LOCK
     bool show_awbl = (!show_menu && !show_drawer && !pb_open &&
                       zvp_rec_lock_is_awb_locked(&rt->rec_lock));
+    bool show_status = show_awbl;
 #else
-    bool show_awbl = false;
+    /* 温度浮窗已摘除；REC_LOCK 未编译时右上角状态浮窗整体不存在 */
+    bool show_status = false;
 #endif
-    bool show_status = show_temp || show_awbl;
 
 #if ZVP_FEAT_ASPECT
     bool show_aspect = zvp_aspect_should_display(&rt->aspect,

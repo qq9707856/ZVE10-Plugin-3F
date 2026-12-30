@@ -356,7 +356,6 @@ typedef struct zvp_ui {
 
 void zvp_ui_build(zvp_ui_t *ui);
 void zvp_ui_refresh(zvp_ui_t *ui);
-void zvp_temp_monitor_launch(void);
 void zvp_ui_switch_page(zvp_ui_t *ui, zvp_ui_page_t page);
 void zvp_ui_set_visible(zvp_ui_t *ui, bool visible);
 #if ZVP_FEAT_PALETTE
@@ -544,11 +543,8 @@ typedef struct zvp_runtime {
 #endif
     bool shutter_sound_enabled;
     bool mini_widget_enabled;
-    /* 状态浮窗温度段：由 zvp_temp.c 后台线程从内核 upm 读取换算（摄氏×10） */
-    bool temp_display_enabled; /* 系统页开关，持久化于 prefs v18 temp_overlay_enabled */
-    bool temp_valid;
-    int  temp_box_c10;   /* 机身温度 °C×10，-1 无效 */
-    int  temp_batt_c10;  /* 电池温度 °C×10，-1 无效 */
+    /* 温度浮窗已摘除：原先的 temp_display_enabled / temp_valid /
+     * temp_box_c10 / temp_batt_c10 四字段随 zvp_temp.c 一并移除 */
     bool native_menu_touch_enabled;
     bool pb_focus_enabled;   /* 回放对焦框总开关（默认开启，随 prefs 持久化） */
 #if ZVP_ENABLE_RAW14_PATCH

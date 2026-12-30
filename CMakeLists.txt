@@ -507,7 +507,6 @@ if(NOT ZVP_BUILD_HOST_TESTS)
         ${ZVP_AWB_PATCH_SOURCES}
         src/zvp_modules.c
         src/zvp_video_meta.c
-        src/zvp_temp.c
         src/zvp_entry.c
     )
 
